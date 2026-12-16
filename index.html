@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>My Street Mapper — Google Maps</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;background:#f8fafc}
+body{display:flex;flex-direction:column}header{flex:0 0 auto;padding:7px 12px;background:#172554;color:#fff;font-weight:700}
+#map{position:relative;flex:1;min-height:180px;width:100%;touch-action:pan-x pan-y}
+.toolbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;padding:8px;background:#fff;border-top:1px solid #ddd;max-height:30vh;overflow:auto;flex:0 0 auto}
+button{min-width:42px;min-height:42px;padding:8px;border:2px solid #cbd5e1;border-radius:11px;background:#fff;color:#334155;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 3px #0002;cursor:pointer}
+button svg{width:22px;height:22px;stroke:currentColor;stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+button.is-on,button[aria-pressed=true]{background:#38BDF8!important;border-color:#0284c7!important;color:#fff!important}
+button:disabled{opacity:.45}
+input[type=color]{width:38px;height:36px;border:0;padding:0;background:transparent}
+input[type=range]{width:76px;accent-color:#0284c7}
+label{font-size:12px;color:#334155;white-space:nowrap}
+#mapDrawingControls{display:flex;position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;z-index:20;gap:7px;justify-content:flex-end;pointer-events:none}
+#mapDrawingControls button{pointer-events:auto}
+#mapExitFull{display:none}body.map-fullscreen header,body.map-fullscreen .toolbar,body.map-fullscreen #hint{display:none}
+body.map-fullscreen #map{position:fixed;inset:0;width:100vw;height:100dvh;z-index:10}
+body.map-fullscreen #mapExitFull{display:inline-flex}
+#mapSearch{display:none;position:fixed;z-index:30;top:calc(env(safe-area-inset-top) + 62px);left:10px;right:10px;max-width:560px;margin:auto;padding:7px;background:white;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 2px 8px #0003;gap:6px;align-items:center}
+#mapSearch.open{display:flex}#streetSearchInput{min-width:0;flex:1;padding:11px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}
+#searchMessage{position:absolute;top:100%;left:5px;right:5px;background:#fff;font-size:12px;color:#334155}
+#hint{font-size:11px;padding:4px 8px;background:#fff;color:#475569}
+#drawLayer{position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none;touch-action:none}
+#drawLayer.active{pointer-events:auto}
+@media(max-width:420px){.toolbar{gap:5px;padding:6px}button{min-width:39px;min-height:39px}}
+</style>
+</head>
+<body>
+<header>My Street Mapper · Google Maps</header>
+<div id="map"><canvas id="drawLayer"></canvas></div>
+<div id="mapSearch" role="search">
+ <input id="streetSearchInput" type="search" placeholder="Search street or place…" autocomplete="off">
+ <button id="streetSearchButton" aria-label="Search" title="Search"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></button>
+ <button id="streetSearchClose" aria-label="Hide search" title="Hide search"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+ <div id="searchMessage" role="status"></div>
+</div>
+<div id="mapDrawingControls">
+ <button id="mapUndo" title="Undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg></button>
+ <button id="mapDrawOff" title="Draw on/off" aria-label="Draw on/off"><svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"/></svg></button>
+ <button id="mapExitFull" title="Exit full map" aria-label="Exit full map"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
+</div>
+<div id="hint">Draw OFF: use map normally. Draw ON: one finger draws; use two fingers to move or rotate. Start live location to follow your position and record a walk.</div>
+<div class="toolbar">
+ <label title="Drawing colour">Draw</label><input id="colour" type="color" value="#e53935" aria-label="Drawing colour">
+ <label>Size</label><input id="lineSize" type="range" min="1" max="14" value="4" aria-label="Line size">
+ <label>Opacity</label><input id="opacity" type="range" min="10" max="100" value="65" aria-label="Line opacity">
+ <label>Track</label><input id="trackColour" type="color" value="#2563eb" aria-label="Walking track colour">
+ <button id="trackToggle" aria-label="Walking track" title="Walking track" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 18c4-8 6 3 10-5s5-5 6-7"/><circle cx="4" cy="18" r="1.5"/><circle cx="20" cy="6" r="1.5"/></svg></button>
+ <button id="lockToggle" aria-label="Lock drawing" title="Lock drawing" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></button>
+ <button id="fullScreen" aria-label="Full map" title="Full map"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
+ <button id="searchToggle" aria-label="Search" title="Search" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></button>
+ <button id="drawToggle" aria-label="Draw mode" title="Draw mode" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"/></svg></button>
+ <button id="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg></button>
+ <button id="clear" aria-label="Clear all" title="Clear all"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
+ <button id="gps" aria-label="Start live location" title="Start/stop live location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button>
+</div>
+<script>
+/* Add your own Google Maps JavaScript API key in the script URL at the bottom. */
+let map, geocoder, drawingOverlay, strokes=[],activeStroke=null,drawMode=false,isLocked=false;
+let trackMode=false,activeTrack=null,tracks=[],liveWatchId=null,liveMarker=null,accuracyCircle=null;
+let pointerCount=0,activePointer=null,multiTouch=false;
+const $=id=>document.getElementById(id);
+const svg={
+ pencil:'<svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"/></svg>',
+ undo:'<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg>',
+ exit:'<svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg>'
+};
+function setPressed(id,on){$(id).classList.toggle('is-on',!!on);$(id).setAttribute('aria-pressed',String(!!on))}
+function setDraw(on){drawMode=!!on&&!isLocked;$('drawLayer').classList.toggle('active',drawMode);setPressed('drawToggle',drawMode);setPressed('mapDrawOff',drawMode)}
+function updateCanvasSize(){const c=$('drawLayer'),r=$('map').getBoundingClientRect(),d=window.devicePixelRatio||1;c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);c.style.width=r.width+'px';c.style.height=r.height+'px';const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);redraw()}
+function project(latLng){const p=map.getProjection();if(!p)return null;const world=p.fromLatLngToPoint(latLng),center=p.fromLatLngToPoint(map.getCenter()),scale=Math.pow(2,map.getZoom()),w=$('map').clientWidth,h=$('map').clientHeight;return{x:(world.x-center.x)*scale+w/2,y:(world.y-center.y)*scale+h/2}}
+function redraw(){if(!map)return;const c=$('drawLayer'),ctx=c.getContext('2d'),d=window.devicePixelRatio||1;ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,c.width/d,c.height/d);for(const s of strokes){drawPath(ctx,s)}}
+function drawPath(ctx,s){if(!s.points.length)return;ctx.beginPath();s.points.forEach((ll,i)=>{const p=project(ll);if(!p)return;if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)});ctx.strokeStyle=s.color;ctx.globalAlpha=s.opacity;ctx.lineWidth=s.weight;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();ctx.globalAlpha=1}
+function canvasPoint(e){const r=$('drawLayer').getBoundingClientRect();return map.getProjection().fromPointToLatLng(new google.maps.Point((e.clientX-r.left-$('map').clientWidth/2)/Math.pow(2,map.getZoom())+map.getProjection().fromLatLngToPoint(map.getCenter()).x,(e.clientY-r.top-$('map').clientHeight/2)/Math.pow(2,map.getZoom())+map.getProjection().fromLatLngToPoint(map.getCenter()).y))}
+function pointerDown(e){if(e.pointerType==='touch'){pointerCount++;if(pointerCount>=2){multiTouch=true;activePointer=null;return}}if(!drawMode||isLocked||activePointer!==null||multiTouch)return;activePointer=e.pointerId;activeStroke={points:[canvasPoint(e)],color:$('colour').value,weight:+$('lineSize').value,opacity:+$('opacity').value/100};strokes.push(activeStroke);e.preventDefault()}
+function pointerMove(e){if(!activeStroke||e.pointerId!==activePointer||multiTouch)return;activeStroke.points.push(canvasPoint(e));redraw();e.preventDefault()}
+function pointerUp(e){if(e.pointerType==='touch'){pointerCount=Math.max(0,pointerCount-1);if(pointerCount===0)multiTouch=false}if(e.pointerId===activePointer){activePointer=null;activeStroke=null}}
+function undo(){if(isLocked)return;strokes.pop();redraw()}
+function setLocked(on){isLocked=!!on;if(isLocked)setDraw(false);setPressed('lockToggle',isLocked);$('lockToggle').innerHTML=isLocked?'<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>':'<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2"/></svg>';$('drawToggle').disabled=isLocked;$('mapDrawOff').disabled=isLocked;$('undo').disabled=isLocked;$('mapUndo').disabled=isLocked}
+function setFullMap(on){document.body.classList.toggle('map-fullscreen',on);setPressed('fullScreen',on);setTimeout(()=>google.maps.event.trigger(map,'resize'),250)}
+function setSearch(on){$('mapSearch').classList.toggle('open',on);setPressed('searchToggle',on);if(on)setTimeout(()=>$('streetSearchInput').focus(),80)}
+function searchPlace(){const q=$('streetSearchInput').value.trim();if(!q){$('searchMessage').textContent='Enter a street or place.';return}$('streetSearchButton').disabled=true;$('searchMessage').textContent='Searching…';geocoder.geocode({address:q},(results,status)=>{$('streetSearchButton').disabled=false;if(status==='OK'&&results[0]){map.setCenter(results[0].geometry.location);map.setZoom(17);if(window.searchMarker)window.searchMarker.setMap(null);window.searchMarker=new google.maps.Marker({map,position:results[0].geometry.location,title:results[0].formatted_address});$('searchMessage').textContent=results[0].formatted_address}else $('searchMessage').textContent='No result. Try adding the town or city.'})}
+function setTrack(on){trackMode=!!on;setPressed('trackToggle',trackMode);if(trackMode&&!activeTrack){activeTrack={points:[],color:$('trackColour').value,weight:6,opacity:.95};strokes.push(activeTrack);tracks.push(activeTrack)}if(!trackMode)activeTrack=null;redraw()}
+function clearAll(){if(!confirm('Delete all drawn streets and walking tracks?'))return;strokes=[];tracks=[];activeTrack=null;trackMode=false;setPressed('trackToggle',false);redraw()}
+function startGPS(){const b=$('gps');if(liveWatchId!==null){navigator.geolocation.clearWatch(liveWatchId);liveWatchId=null;setPressed('gps',false);return}if(!navigator.geolocation){alert('Location is not supported by this browser.');return}navigator.geolocation.getCurrentPosition(pos=>{const ll={lat:pos.coords.latitude,lng:pos.coords.longitude};map.setCenter(ll);map.setZoom(17);if(!liveMarker)liveMarker=new google.maps.Marker({map,position:ll,title:'Your location',icon:{path:google.maps.SymbolPath.CIRCLE,scale:8,fillColor:'#2563eb',fillOpacity:1,strokeColor:'#fff',strokeWeight:3}});else liveMarker.setPosition(ll);if(!accuracyCircle)accuracyCircle=new google.maps.Circle({map,center:ll,radius:pos.coords.accuracy,strokeColor:'#2563eb',strokeOpacity:.5,fillColor:'#2563eb',fillOpacity:.08});else{accuracyCircle.setCenter(ll);accuracyCircle.setRadius(pos.coords.accuracy)}setPressed('gps',true);liveWatchId=navigator.geolocation.watchPosition(p=>{const point={lat:p.coords.latitude,lng:p.coords.longitude};liveMarker.setPosition(point);accuracyCircle.setCenter(point);accuracyCircle.setRadius(p.coords.accuracy);if(trackMode&&activeTrack){activeTrack.points.push(new google.maps.LatLng(point.lat,point.lng));redraw()}},err=>console.warn(err),{enableHighAccuracy:true,maximumAge:2000,timeout:15000})},err=>alert(err.code===1?'Allow location access for this website in browser settings.':'Could not get your location. Check GPS and try again.'),{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
+function initMap(){map=new google.maps.Map($('map'),{center:{lat:41.9,lng:12.5},zoom:13,mapTypeControl:true,streetViewControl:false,fullscreenControl:false,rotateControl:true,heading:0,tilt:0,gestureHandling:'greedy',mapId:'DEMO_MAP_ID'});geocoder=new google.maps.Geocoder();google.maps.event.addListener(map,'idle',redraw);google.maps.event.addListener(map,'zoom_changed',redraw);google.maps.event.addListener(map,'heading_changed',redraw);google.maps.event.addListener(map,'tilt_changed',redraw);$('drawLayer').addEventListener('pointerdown',pointerDown,{passive:false});$('drawLayer').addEventListener('pointermove',pointerMove,{passive:false});$('drawLayer').addEventListener('pointerup',pointerUp);$('drawLayer').addEventListener('pointercancel',pointerUp);window.addEventListener('resize',updateCanvasSize);updateCanvasSize()}
+$('drawToggle').onclick=()=>setDraw(!drawMode);$('mapDrawOff').onclick=()=>setDraw(!drawMode);$('undo').onclick=undo;$('mapUndo').onclick=undo;$('lockToggle').onclick=()=>setLocked(!isLocked);$('fullScreen').onclick=()=>setFullMap(!document.body.classList.contains('map-fullscreen'));$('mapExitFull').onclick=()=>setFullMap(false);$('searchToggle').onclick=()=>setSearch(!$('mapSearch').classList.contains('open'));$('streetSearchClose').onclick=()=>setSearch(false);$('streetSearchButton').onclick=searchPlace;$('streetSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlace()});$('trackToggle').onclick=()=>setTrack(!trackMode);$('trackColour').oninput=()=>{if(activeTrack){activeTrack.color=$('trackColour').value;redraw()}};$('gps').onclick=startGPS;$('clear').onclick=clearAll;
+['mapUndo','mapDrawOff','mapExitFull'].forEach(id=>$(id).addEventListener('pointerdown',e=>e.stopPropagation()));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('map-fullscreen'))setFullMap(false)});
+</script>
+<!-- Replace AIzaSyB3DLerAa28zuXoK2zbnDUPgfGCfzS8M0Y with your own key. Enable Maps JavaScript API and Geocoding API, and attach billing. -->
+<script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyB3DLerAa28zuXoK2zbnDUPgfGCfzS8M0Y&callback=initMap&v=weekly"></script>
+</body></html>
